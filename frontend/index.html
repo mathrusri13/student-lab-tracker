@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Student Lab & Project Tracker</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --danger: #dc2626;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 24px 16px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .subtitle { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    form {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    input, select, button {
+      padding: 9px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    button {
+      cursor: pointer;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      font-weight: 500;
+    }
+    button.secondary {
+      background: #e5e7eb;
+      color: #111827;
+    }
+    button.danger {
+      background: var(--danger);
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    button.edit {
+      background: #0f766e;
+      padding: 6px 10px;
+      font-size: 12px;
+      margin-right: 4px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .toolbar input { flex: 1; min-width: 200px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 8px;
+      text-align: left;
+      font-size: 14px;
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 13px; }
+    .status-msg {
+      font-size: 13px;
+      margin-bottom: 10px;
+      color: var(--danger);
+    }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 20px;
+    }
+    @media (max-width: 720px) {
+      form { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Student Lab &amp; Project Tracker</h1>
+    <p class="subtitle">Java Full Stack Project &bull; Spring Boot + MySQL + HTML/JS</p>
+
+    <div class="card">
+      <div id="errorMsg" class="status-msg"></div>
+      <form id="taskForm">
+        <input id="studentName" placeholder="Student Name" required />
+        <input id="moduleName" placeholder="Module (e.g. REST API)" required />
+        <select id="status">
+          <option value="PENDING">PENDING</option>
+          <option value="IN_PROGRESS">IN_PROGRESS</option>
+          <option value="DONE">DONE</option>
+        </select>
+        <input id="dueDate" type="date" required />
+        <input id="remarks" placeholder="Remarks (optional)" />
+        <div style="display:flex; gap:6px;">
+          <button type="submit" id="submitBtn" style="flex:1;">Add Task</button>
+          <button type="button" id="cancelBtn" class="secondary" style="display:none;">Cancel</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <input id="searchInput" placeholder="Search by student or module..." oninput="loadTasks()" />
+        <select id="filterStatus" onchange="loadTasks()">
+          <option value="ALL">All Statuses</option>
+          <option value="PENDING">PENDING</option>
+          <option value="IN_PROGRESS">IN_PROGRESS</option>
+          <option value="DONE">DONE</option>
+        </select>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Student</th>
+            <th>Module</th>
+            <th>Status</th>
+            <th>Due Date</th>
+            <th>Remarks</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const API = "http://localhost:8080/api/tasks";
+    let editingId = null;
+
+    const form = document.getElementById("taskForm");
+    const studentName = document.getElementById("studentName");
+    const moduleName = document.getElementById("moduleName");
+    const status = document.getElementById("status");
+    const dueDate = document.getElementById("dueDate");
+    const remarks = document.getElementById("remarks");
+    const submitBtn = document.getElementById("submitBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+    const errorMsg = document.getElementById("errorMsg");
+
+    dueDate.valueAsDate = new Date();
+
+    function showError(msg) {
+      errorMsg.textContent = msg || "";
+    }
+
+    async function loadTasks() {
+      showError("");
+      const st = document.getElementById("filterStatus").value;
+      const q = document.getElementById("searchInput").value.trim();
+      const params = new URLSearchParams();
+      if (st !== "ALL") params.set("status", st);
+      if (q) params.set("search", q);
+
+      try {
+        const res = await fetch(`${API}?${params.toString()}`);
+        if (!res.ok) throw new Error("Could not load tasks from backend.");
+        const data = await res.json();
+        const tbody = document.getElementById("rows");
+
+        if (!data.length) {
+          tbody.innerHTML = `<tr><td colspan="6" class="empty">No tasks found.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = data.map(t => `
+          <tr>
+            <td>${escapeHtml(t.studentName)}</td>
+            <td>${escapeHtml(t.moduleName)}</td>
+            <td>
+              <select onchange="changeStatus(${t.id}, this.value)">
+                <option value="PENDING" ${t.status === "PENDING" ? "selected" : ""}>PENDING</option>
+                <option value="IN_PROGRESS" ${t.status === "IN_PROGRESS" ? "selected" : ""}>IN_PROGRESS</option>
+                <option value="DONE" ${t.status === "DONE" ? "selected" : ""}>DONE</option>
+              </select>
+            </td>
+            <td>${t.dueDate}</td>
+            <td>${escapeHtml(t.remarks || "")}</td>
+            <td>
+              <button class="edit" onclick='startEdit(${JSON.stringify(t)})'>Edit</button>
+              <button class="danger" onclick="removeTask(${t.id})">Delete</button>
+            </td>
+          </tr>
+        `).join("");
+      } catch (err) {
+        showError("Backend not reachable. Start Spring Boot on port 8080.");
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function startEdit(task) {
+      editingId = task.id;
+      studentName.value = task.studentName;
+      moduleName.value = task.moduleName;
+      status.value = task.status;
+      dueDate.value = task.dueDate;
+      remarks.value = task.remarks || "";
+      submitBtn.textContent = "Update Task";
+      cancelBtn.style.display = "inline-block";
+    }
+
+    function resetForm() {
+      editingId = null;
+      form.reset();
+      dueDate.valueAsDate = new Date();
+      submitBtn.textContent = "Add Task";
+      cancelBtn.style.display = "none";
+    }
+
+    cancelBtn.addEventListener("click", resetForm);
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showError("");
+      const payload = {
+        studentName: studentName.value.trim(),
+        moduleName: moduleName.value.trim(),
+        status: status.value,
+        dueDate: dueDate.value,
+        remarks: remarks.value.trim()
+      };
+
+      const url = editingId ? `${API}/${editingId}` : API;
+      const method = editingId ? "PUT" : "POST";
+
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          showError(err.error || "Failed to save task.");
+          return;
+        }
+        resetForm();
+        loadTasks();
+      } catch (err) {
+        showError("Network error while saving task.");
+      }
+    });
+
+    async function changeStatus(id, nextStatus) {
+      await fetch(`${API}/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus })
+      });
+      loadTasks();
+    }
+
+    async function removeTask(id) {
+      if (!confirm("Delete this task?")) return;
+      await fetch(`${API}/${id}`, { method: "DELETE" });
+      loadTasks();
+    }
+
+    loadTasks();
+  </script>
+</body>
+</html>
